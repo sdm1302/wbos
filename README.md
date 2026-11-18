@@ -1,6 +1,16 @@
 # WBOS
 
-A Next.js application for WBOS account creation, sign-in, password recovery, and compulsory WhatsApp Business connection. All project files are inside this WBO folder.
+A Next.js application for WBOS account creation, sign-in, password recovery, and compulsory WhatsApp Business connection. Application files live at this repository's root.
+
+## Hosted preview
+
+- Sign in: https://wbos-xi.vercel.app/login
+- WhatsApp connection screen: https://wbos-xi.vercel.app/preview/connect
+- Vercel project: https://vercel.com/s-37b0/wbos
+
+The hosted preview runs independently of your computer. Supabase, Google OAuth and Meta credentials are not configured yet, so real account login and number connection remain unavailable. The connection preview is visual only and does not unlock a workspace.
+
+Use this same repository for future changes. Git integration is connected to Vercel; updates to `main` trigger production builds. See `CONTRIBUTING.md` for branches and pull requests, and `docs/HOSTING.md` for hosting configuration.
 
 ## Open it on Windows
 
