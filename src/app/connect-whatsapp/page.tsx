@@ -1,0 +1,3 @@
+import { AuthShell } from '@/components/auth-shell';import { ConnectForm } from '@/components/connect-form';import { requireAccount,activeConnection } from '@/lib/access';import { metaConfigured } from '@/lib/config';import { redirect } from 'next/navigation';import { signOut } from '@/app/actions';
+export const dynamic='force-dynamic';export const metadata={title:'Connect WhatsApp'};
+export default async function Page(){const {businessId}=await requireAccount();if(await activeConnection(businessId))redirect('/workspace');return <AuthShell step={2}><ConnectForm configured={metaConfigured()}/><form action={signOut}><button className="signout">Sign out of WBOS</button></form></AuthShell>}

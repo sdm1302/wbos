@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.env*
+!.env.example
+*.tsbuildinfo
+out/
+.wbos/
+.tools/
+.vercel/
+*.zip
+Run-WBOS.ps1
+scripts/launcher-template.ps1
+*.log
+.DS_Store
