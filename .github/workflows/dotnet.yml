@@ -42,3 +42,39 @@ jobs:
           if dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database; then
             exit 1
           fi
+      - name: Exercise sign-in and mandatory connection gate
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5077
+          WBOS_DISPOSABLE_DATABASE: 'true'
+          WBOS_ENABLE_TEST_AUTH: 'true'
+          ConnectionStrings__Wbos: Host=localhost;Port=5432;Database=wbos_test;Username=wbos_test;Password=disposable_test_password
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api > /tmp/wbos-api.log 2>&1 &
+          app_pid=$!
+          trap 'kill $app_pid 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5077/health/live >/dev/null; then break; fi
+            sleep 1
+          done
+          base=http://127.0.0.1:5077
+          origin="Origin: $base"
+          status() { curl -sS -o /dev/null -w '%{http_code}' "$@"; }
+          [ "$(status "$base/test-auth/workspace")" = 401 ]
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"name":"Example Person","business":"Example Business","email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/test-auth/register")" = 200 ]
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/test-auth/login")" = 401 ]
+          docker exec "$POSTGRES_CONTAINER" psql -U wbos_test -d wbos_test -c 'UPDATE "AspNetUsers" SET "EmailConfirmed" = true WHERE "Email" = '\''webtest@example.invalid'\'';'
+          [ "$(status -c /tmp/wbos-cookie -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/test-auth/login")" = 200 ]
+          [ "$(status -b /tmp/wbos-cookie "$base/test-auth/workspace")" = 403 ]
+          [ "$(status -b /tmp/wbos-cookie -X POST -H 'Origin: https://untrusted.invalid' "$base/test-auth/logout")" = 403 ]
+          [ "$(status -b /tmp/wbos-cookie -X POST -H "$origin" "$base/test-auth/logout")" = 204 ]
+          kill "$app_pid"
+          wait "$app_pid" || true
+          ASPNETCORE_ENVIRONMENT=Production dotnet run --no-build --configuration Release --project backend/Wbos.Api > /tmp/wbos-api-production.log 2>&1 &
+          app_pid=$!
+          for i in $(seq 1 30); do
+            if curl -fsS "$base/health/live" >/dev/null; then break; fi
+            sleep 1
+          done
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{}' "$base/test-auth/login")" = 404 ]

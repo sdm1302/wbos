@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Wbos.Api;
@@ -37,6 +40,27 @@ else
     builder.Services.AddDbContext<WbosDbContext>();
 
 builder.Services.AddDataProtection();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.ExpireTimeSpan = TimeSpan.FromHours(1);
+    options.SlidingExpiration = false;
+});
+builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    options.AddFixedWindowLimiter("test-auth", limit =>
+    {
+        limit.PermitLimit = 30;
+        limit.Window = TimeSpan.FromMinutes(1);
+        limit.QueueLimit = 0;
+    });
+});
 builder.Services.AddScoped<AccountRegistration>();
 builder.Services.AddScoped<WorkspaceAccess>();
 builder.Services.AddIdentityCore<Account>(options =>
@@ -49,6 +73,7 @@ builder.Services.AddIdentityCore<Account>(options =>
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
 })
 .AddEntityFrameworkStores<WbosDbContext>()
+.AddSignInManager()
 .AddDefaultTokenProviders();
 
 var app = builder.Build();
@@ -102,7 +127,18 @@ if (args.Contains("--check-identity-store", StringComparer.Ordinal))
     }
 }
 
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
 app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
+
+// Test routes require two explicit development flags and are never mapped in production.
+if (app.Environment.IsDevelopment() &&
+    app.Configuration["WBOS_DISPOSABLE_DATABASE"] == "true" &&
+    app.Configuration["WBOS_ENABLE_TEST_AUTH"] == "true")
+{
+    app.MapTestAuth();
+}
 // Login, signup and workspace routes remain closed until the email and Meta flows are complete.
 await app.RunAsync();
 return 0;
