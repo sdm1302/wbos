@@ -83,9 +83,9 @@ if (args.Contains("--check-identity-store", StringComparer.Ordinal))
         Console.WriteLine("Identity and business storage checks passed.");
         return 0;
     }
-    catch
+    catch (Exception exception)
     {
-        Console.Error.WriteLine("Identity storage check failed.");
+        Console.Error.WriteLine($"Identity storage check failed: {exception.GetType().Name}: {exception.Message}");
         return 1;
     }
 }
