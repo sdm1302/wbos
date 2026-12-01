@@ -14,6 +14,11 @@ dotnet run --project backend/Wbos.Api
 Open the HTTP address shown in the terminal and append `/health/live`.
 This endpoint only confirms the process is running; it does not check PostgreSQL.
 
+A separate operator-only command checks PostgreSQL with `SELECT 1`:
+`dotnet run --project backend/Wbos.Api -- --check-database`.
+It requires the `ConnectionStrings__Wbos` environment variable. Provide
+credentials securely, outside source control. Never expose PostgreSQL publicly.
+
 ## Still to build
 
 - PostgreSQL schema and a restricted application database account.
