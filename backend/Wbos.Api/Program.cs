@@ -36,6 +36,7 @@ if (!string.IsNullOrWhiteSpace(connectionString))
 else
     builder.Services.AddDbContext<WbosDbContext>();
 
+builder.Services.AddDataProtection();
 builder.Services.AddIdentityCore<Account>(options =>
 {
     options.SignIn.RequireConfirmedEmail = true;
@@ -83,9 +84,9 @@ if (args.Contains("--check-identity-store", StringComparer.Ordinal))
         Console.WriteLine("Identity and business storage checks passed.");
         return 0;
     }
-    catch (Exception exception)
+    catch
     {
-        Console.Error.WriteLine($"Identity storage check failed: {exception.GetType().Name}: {exception.Message}");
+        Console.Error.WriteLine("Identity storage check failed.");
         return 1;
     }
 }
