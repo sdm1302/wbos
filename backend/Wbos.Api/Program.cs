@@ -37,6 +37,8 @@ else
     builder.Services.AddDbContext<WbosDbContext>();
 
 builder.Services.AddDataProtection();
+builder.Services.AddScoped<AccountRegistration>();
+builder.Services.AddScoped<WorkspaceAccess>();
 builder.Services.AddIdentityCore<Account>(options =>
 {
     options.SignIn.RequireConfirmedEmail = true;
@@ -68,19 +70,28 @@ if (args.Contains("--check-identity-store", StringComparer.Ordinal))
         if (!await db.Database.EnsureCreatedAsync())
             throw new InvalidOperationException("Database must be empty.");
         var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-        var account = new Account { UserName = "test@example.invalid", Email = "test@example.invalid", FullName = "Test" };
-        var created = await users.CreateAsync(account, "TestPassphrase!2026");
-        if (!created.Succeeded || account.EmailConfirmed || account.PasswordHash is null ||
+        var registration = scope.ServiceProvider.GetRequiredService<AccountRegistration>();
+        var access = scope.ServiceProvider.GetRequiredService<WorkspaceAccess>();
+        var first = await registration.RegisterAsync("Test One", "Business One", "one@example.invalid", "TestPassphrase!2026");
+        var second = await registration.RegisterAsync("Test Two", "Business Two", "two@example.invalid", "TestPassphrase!2026");
+        if (!first.Succeeded || !second.Succeeded)
+            throw new InvalidOperationException("Registration failed.");
+        var account = await users.FindByEmailAsync("one@example.invalid") ?? throw new InvalidOperationException("Account missing.");
+        if (account.EmailConfirmed || account.PasswordHash is null ||
             account.PasswordHash.Contains("TestPassphrase!2026", StringComparison.Ordinal) ||
             !await users.CheckPasswordAsync(account, "TestPassphrase!2026") ||
             await users.CheckPasswordAsync(account, "incorrect"))
             throw new InvalidOperationException("Identity verification failed.");
-        var business = new Business { Name = "Test business", OwnerId = account.Id };
-        db.Businesses.Add(business);
-        db.BusinessMembers.Add(new BusinessMember { Business = business, UserId = account.Id, Role = "owner" });
-        await db.SaveChangesAsync();
-        if (!await db.BusinessMembers.AnyAsync(x => x.UserId == account.Id && x.BusinessId == business.Id))
-            throw new InvalidOperationException("Business membership verification failed.");
+        var firstId = await db.BusinessMembers.Where(x => x.UserId == account.Id).Select(x => x.BusinessId).SingleAsync();
+        var other = await users.FindByEmailAsync("two@example.invalid") ?? throw new InvalidOperationException("Second account missing.");
+        var secondId = await db.BusinessMembers.Where(x => x.UserId == other.Id).Select(x => x.BusinessId).SingleAsync();
+        if (firstId == secondId || await access.IsMemberAsync(account.Id, secondId) ||
+            !await access.IsMemberAsync(account.Id, firstId) ||
+            await access.CanOpenWorkspaceAsync(account.Id, firstId))
+            throw new InvalidOperationException("Workspace isolation verification failed.");
+        var duplicate = await registration.RegisterAsync("Duplicate", "Duplicate", "one@example.invalid", "TestPassphrase!2026");
+        if (duplicate.Succeeded || await db.Businesses.CountAsync() != 2)
+            throw new InvalidOperationException("Duplicate registration verification failed.");
         Console.WriteLine("Identity and business storage checks passed.");
         return 0;
     }

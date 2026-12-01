@@ -16,3 +16,5 @@ tenant-isolation, authentication, email, WhatsApp, or IIS integration tests.
 
 --check-database is an operator-only connectivity check that reads ConnectionStrings__Wbos
 from private configuration. Never commit connection strings or expose PostgreSQL publicly.
+
+Account registration is implemented as a transactional service and tested only in CI; no signup API is exposed. Workspace access always denies until real Meta validation is implemented. Do not deploy.
