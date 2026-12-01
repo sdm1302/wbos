@@ -29,13 +29,16 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: dotnet build backend/Wbos.Api/Wbos.Api.csproj --configuration Release
-      - name: Check PostgreSQL connectivity
+      - name: Verify PostgreSQL connection and account storage
         env:
+          ASPNETCORE_ENVIRONMENT: Development
+          WBOS_DISPOSABLE_DATABASE: 'true'
           ConnectionStrings__Wbos: Host=localhost;Port=5432;Database=wbos_test;Username=wbos_test;Password=disposable_test_password
-        run: dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database
+        run: |
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-identity-store
       - name: Reject missing database configuration
         run: |
           if dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database; then
-            echo "Missing configuration unexpectedly succeeded"
             exit 1
           fi

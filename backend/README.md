@@ -1,30 +1,18 @@
-# WBOS .NET backend — initial foundation
+# WBOS .NET backend — draft
 
-This is an early foundation targeting .NET 11. It is not ready for customer use.
-The existing Next.js application remains the source for the hosted preview.
+This is an unfinished .NET 11 and PostgreSQL backend. It is not ready for customers or deployment.
+The existing Next.js preview is unchanged.
 
-## Run locally
+The account model uses ASP.NET Identity, confirmed-email sign-in policy, hashed passwords,
+lockout, and a PostgreSQL business/member/connection model. Login, registration and workspace
+routes are deliberately not exposed yet. The WhatsApp connection is not verified or usable.
+No schema migration has been prepared for production.
 
-Install the .NET 11 SDK and run:
+GitHub Actions creates a disposable PostgreSQL 19 database and runs --check-identity-store.
+That command requires the Development environment and WBOS_DISPOSABLE_DATABASE=true,
+uses EnsureCreated, and must never target any persistent database. It tests account hashing,
+password verification, and business membership storage. It is not a substitute for migration,
+tenant-isolation, authentication, email, WhatsApp, or IIS integration tests.
 
-```powershell
-dotnet run --project backend/Wbos.Api
-```
-
-Open the HTTP address shown in the terminal and append `/health/live`.
-This endpoint only confirms the process is running; it does not check PostgreSQL.
-
-A separate operator-only command checks PostgreSQL with `SELECT 1`:
-`dotnet run --project backend/Wbos.Api -- --check-database`.
-It requires the `ConnectionStrings__Wbos` environment variable. Provide
-credentials securely, outside source control. Never expose PostgreSQL publicly.
-
-## Still to build
-
-- PostgreSQL schema and a restricted application database account.
-- Real sign-in, email verification, password recovery and session management.
-- Tenant isolation and server-enforced mandatory WhatsApp onboarding.
-- Meta Embedded Signup, server-side verification and encrypted credentials.
-- Frontend integration, IIS configuration and end-to-end tests.
-
-Never expose this foundation as a finished WBOS service. Do not commit secrets.
+--check-database is an operator-only connectivity check that reads ConnectionStrings__Wbos
+from private configuration. Never commit connection strings or expose PostgreSQL publicly.
