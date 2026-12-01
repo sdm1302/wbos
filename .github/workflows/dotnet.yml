@@ -9,9 +9,33 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: wbos_test
+          POSTGRES_PASSWORD: disposable_test_password
+          POSTGRES_DB: wbos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wbos_test -d wbos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '11.0.x'
       - run: dotnet build backend/Wbos.Api/Wbos.Api.csproj --configuration Release
+      - name: Check PostgreSQL connectivity
+        env:
+          ConnectionStrings__Wbos: Host=localhost;Port=5432;Database=wbos_test;Username=wbos_test;Password=disposable_test_password
+        run: dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database
+      - name: Reject missing database configuration
+        run: |
+          if dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database; then
+            echo "Missing configuration unexpectedly succeeded"
+            exit 1
+          fi
