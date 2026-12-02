@@ -5,17 +5,42 @@ import { decrypt } from '@/lib/security';
 
 export const dynamic='force-dynamic';
 const stages=['New','Qualified','Won','Lost'];
-const tables=['crm_contacts','crm_messages','crm_campaigns','crm_tasks','crm_products','crm_deals','crm_quotes','crm_snippets'] as const;
+const tables=['crm_contacts','crm_messages','crm_campaigns','crm_tasks','crm_products','crm_deals','crm_quotes','crm_snippets','crm_lists','crm_list_contacts'] as const;
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function problem(message:string,status=400){return Response.json({error:message},{status});}
 async function account(){
-  const {businessId}=await requireAccount();
+  const {businessId,role}=await requireAccount();
   const phone=await activeConnection(businessId);
-  return phone ? {businessId,phone,db:admin()} : null;
+  return phone ? {businessId,phone,role,db:admin()} : null;
 }
-export async function GET(){
+type Template = {name:string;language:string;status:string;parameter_format?:string;components:{type:string;text?:string}[]};
+async function availableTemplates(a:NonNullable<Awaited<ReturnType<typeof account>>>, name=''){
+  const {data}=await a.db.from('whatsapp_credentials').select('token_encrypted').eq('business_id',a.businessId).single();
+  if(!data)throw new Error('Missing connection');
+  const token=decrypt(data.token_encrypted,process.env.TOKEN_ENCRYPTION_KEY!);
+  const result:{name:string;language:string;body:string;slots:number}[]=[];
+  const base=a.phone.waba_id+'/message_templates?fields=name,language,status,parameter_format,components&limit=100'+(name?'&name='+encodeURIComponent(name):'');
+  let after='';
+  do {
+    const page=await graph<{data:Template[];paging?:{next?:string;cursors?:{after?:string}}}>(base+after,token);
+    for(const t of page.data){
+      if(t.status!=='APPROVED'||t.parameter_format==='NAMED'||t.components.some(c=>!['BODY','FOOTER'].includes(c.type)))continue;
+      const body=t.components.find(c=>c.type==='BODY')?.text;if(!body)continue;
+      const slots=new Set(Array.from(body.matchAll(/\{\{(\d+)\}\}/g),m=>Number(m[1])));
+      if(slots.size>10||Array.from(slots).some(n=>n<1||n>slots.size))continue;
+      result.push({name:t.name,language:t.language,body,slots:slots.size});
+    }
+    after=page.paging?.next&&page.paging.cursors?.after?'&after='+encodeURIComponent(page.paging.cursors.after):'';
+  }while(after);
+  return result;
+}
+export async function GET(req:Request){
   const a=await account();
   if(!a)return problem('Connect WhatsApp to open your workspace.',403);
+  if(new URL(req.url).searchParams.get('view')==='templates'){
+    try{return Response.json(await availableTemplates(a),{headers:{'Cache-Control':'private, no-store'}})}
+    catch{return problem('Could not load approved templates from Meta.',502)}
+  }
   const data=await Promise.all(tables.map(async table=>{
     const rows:Record<string,unknown>[]=[];
     for(let offset=0;;offset+=500){
@@ -24,7 +49,9 @@ export async function GET(){
       rows.push(...page.data);if(page.data.length<500)return rows;
     }
   }));
-  return Response.json({contacts:data[0],messages:data[1],campaigns:data[2],tasks:data[3],products:data[4],deals:data[5],quotes:data[6],snippets:data[7],business:a.phone.verified_name||a.phone.display_phone_number},{headers:{'Cache-Control':'private, no-store'}});
+  const profile=await a.db.from('businesses').select('public_name,website,contact_email,description').eq('id',a.businessId).single();
+  if(profile.error)throw new Error('Profile unavailable');
+  return Response.json({profile:profile.data,canEditProfile:['owner','admin'].includes(a.role),lists:data[8],listContacts:data[9],contacts:data[0],messages:data[1],campaigns:data[2],tasks:data[3],products:data[4],deals:data[5],quotes:data[6],snippets:data[7],business:profile.data.public_name||a.phone.verified_name||a.phone.display_phone_number},{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function POST(req:Request){
   if(req.headers.get('origin')!==new URL(req.url).origin)return problem('Invalid origin.',403);
@@ -35,6 +62,23 @@ export async function POST(req:Request){
   const str=(k:string)=>typeof body[k]==='string'?body[k].trim():'';
   const action=str('action'),id=str('id'),contactId=str('contact_id');
   const success=()=>Response.json({ok:true});
+  if(action==='profile'){
+    if(!['owner','admin'].includes(a.role))return problem('Profile updates require a business administrator.',403);
+    const name=str('public_name'),website=str('website'),email=str('contact_email'),description=str('description');
+    if(!name||name.length>100||website.length>500||(website&&!/^https?:\/\/[^\s]+$/i.test(website))||email.length>254||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||description.length>1200)return problem('Check your profile details.');
+    const r=await db.from('businesses').update({public_name:name,website,contact_email:email,description}).eq('id',businessId);
+    return r.error?problem('Profile update failed.'):success();
+  }
+  if(action==='importLeads'){
+    if(!idPattern.test(id)||!str('name')||str('name').length>100||!Array.isArray(body.records)||!body.records.length||body.records.length>5000)return problem('Import 1–5,000 valid contacts into a named list.');
+    const records=[];
+    for(const row of body.records){
+      if(!row||typeof row.name!=='string'||!row.name.trim()||row.name.length>100||typeof row.phone!=='string'||!/^[1-9]\d{6,14}$/.test(row.phone)||!stages.includes(row.stage)||typeof row.consent!=='boolean'||typeof row.owner_name!=='string'||row.owner_name.length>100)return problem('Invalid import row.');
+      records.push({name:row.name.trim(),phone:row.phone,stage:row.stage,owner_name:row.owner_name.trim(),consent:row.consent});
+    }
+    const r=await db.rpc('import_lead_list',{tenant:businessId,request_id:id,list_name:str('name'),records});
+    return r.error?problem('Could not import this list.',409):success();
+  }
   const currency=str('currency');
   const validCurrency=['USD','INR','EUR','GBP'].includes(currency);
   const amount=str('amount');
@@ -88,10 +132,26 @@ export async function POST(req:Request){
     const r=await db.from('crm_tasks').update({done:body.done===true}).eq('business_id',businessId).eq('id',id).select('id').single();
     return r.error?problem('Follow-up unavailable.',404):success();
   }
+  if(action==='campaignState'){
+    const allowed:Record<string,string[]>={Ready:['Draft','Paused'],Paused:['Ready'],Archived:['Ready','Draft','Paused']};
+    const from=allowed[str('state')];if(!from)return problem('Invalid campaign state.');
+    const changed=await db.from('crm_campaigns').update({state:str('state')}).eq('business_id',businessId).eq('id',id).in('state',from).select('id').single();
+    return changed.error?problem('Campaign state changed. Refresh to continue.',409):success();
+  }
   if(action==='campaign'){
-    if(!str('name')||str('name').length>100||!/^[a-z0-9_]{1,128}$/.test(str('template'))||!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(str('language'))||!['All',...stages].includes(str('segment')))return problem('Check the campaign and template.');
-    const r=await db.from('crm_campaigns').insert({business_id:businessId,name:str('name'),template:str('template'),language:str('language'),segment:str('segment')});
-    return r.error?problem('Could not save campaign.',409):success();
+    const cap=body.recipient_limit===''||body.recipient_limit==null?null:Number(body.recipient_limit);
+    const batch=Number(body.batch_size??25), parameters=body.parameters??[];
+    if(!str('name')||str('name').length>100||!/^[a-z0-9_]{1,128}$/.test(str('template'))||!['All',...stages].includes(str('segment'))||str('owner_filter').length>100||
+       (cap!==null&&(!Number.isInteger(cap)||cap<1||cap>100000))||!Number.isInteger(batch)||batch<1||batch>100||!Array.isArray(parameters)||
+       parameters.some(p=>typeof p!=='string'||!p.trim()||p.length>200||/[\r\n\t]/.test(p)))return problem('Check the campaign settings.');
+    let template;
+    try{template=(await availableTemplates(a,str('template'))).find(t=>t.name===str('template')&&t.language===str('language'))}
+    catch{return problem('Could not verify the approved template.',502)}
+    if(!template||parameters.length!==template.slots)return problem('Select an approved text template and fill all variables.');
+    const row={name:str('name'),template:template.name,language:template.language,message_body:template.body,parameters,segment:str('segment'),owner_filter:str('owner_filter'),list_id:str('list_id')||null,recipient_limit:cap,batch_size:batch};
+    const r=id?await db.from('crm_campaigns').update(row).eq('id',id).eq('business_id',businessId).eq('state','Draft').select('id').single():
+       await db.from('crm_campaigns').insert({...row,business_id:businessId,state:'Draft'});
+    return r.error?problem('Only drafts can be edited.',409):success();
   }
   const contact=await db.from('crm_contacts').select('*').eq('business_id',businessId).eq('id',contactId).maybeSingle();
   if(!contact.data)return problem('Contact unavailable.',404);
@@ -105,9 +165,11 @@ export async function POST(req:Request){
   let payload:Record<string,unknown>={type:'text',text:{body:message}};
   if(action==='sendCampaign'){
     const campaign=await db.from('crm_campaigns').select('*').eq('business_id',businessId).eq('id',str('campaign_id')).single();
-    if(!campaign.data||!c.consent||(campaign.data.segment!=='All'&&campaign.data.segment!==c.stage))return problem('Contact is outside the opted-in audience.',403);
+    if(!campaign.data||campaign.data.state!=='Ready'||(campaign.data.owner_filter&&campaign.data.owner_filter!==c.owner_name)||!c.consent||(campaign.data.segment!=='All'&&campaign.data.segment!==c.stage))return problem('Contact is outside the opted-in audience.',403);
     campaignId=campaign.data.id;message=campaign.data.template;
-    payload={type:'template',template:{name:message,language:{code:campaign.data.language}}};
+    const values=(campaign.data.parameters as string[]).map(p=>p==='@first_name'?c.name.trim().split(/\s+/)[0]:p==='@full_name'?c.name:p);
+    payload={type:'template',template:{name:message,language:{code:campaign.data.language},...(values.length?{components:[{type:'body',parameters:values.map(text=>({type:'text',text}))}]}:{})}};
+    message=(campaign.data.message_body||message).replace(/\{\{(\d+)\}\}/g,(_:string,n:string)=>values[Number(n)-1]??'');
   } else if(!['reply','note'].includes(action)||!message||message.length>4000)return problem('Enter a message of up to 4,000 characters.');
   if(action==='reply'){
     const since=new Date(Date.now()-86400000).toISOString();

@@ -22,4 +22,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls; create table public.businesses(id uuid primary key);'
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/002_business_workspace.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/003_sales_tools.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/004_campaign_controls.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/workspace.sql
