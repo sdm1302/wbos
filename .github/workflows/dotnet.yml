@@ -1,0 +1,128 @@
+name: .NET foundation
+on:
+  push:
+    branches: [feature/dotnet-postgresql, feature/local-postgres-pipeline]
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/dotnet.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: wbos_test
+          POSTGRES_PASSWORD: disposable_test_password
+          POSTGRES_DB: wbos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wbos_test -d wbos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet build backend/Wbos.Api/Wbos.Api.csproj --configuration Release
+      - name: Export schema from the Identity model
+        env:
+          ConnectionStrings__Wbos: Host=localhost;Database=wbos_test;Username=wbos_test
+        run: dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --print-account-ddl
+      - name: Verify PostgreSQL connection and account storage
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          WBOS_DISPOSABLE_DATABASE: 'true'
+          ConnectionStrings__Wbos: Host=localhost;Port=5432;Database=wbos_test;Username=wbos_test;Password=disposable_test_password
+        run: |
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-identity-store
+      - name: Apply and verify the persistent schema
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: wbos_test
+          PGPASSWORD: disposable_test_password
+          PGDATABASE: wbos_schema_test
+        run: |
+          createdb --maintenance-db=postgres wbos_schema_test
+          node backend/postgres/migrate.mjs
+          node backend/postgres/migrate.mjs
+          psql -X -f backend/postgres/verify.sql
+      - name: Reject missing database configuration
+        run: |
+          if dotnet run --no-build --configuration Release --project backend/Wbos.Api -- --check-database; then
+            exit 1
+          fi
+      - name: Exercise sign-in and mandatory connection gate
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5077
+          WBOS_DISPOSABLE_DATABASE: 'true'
+          WBOS_ENABLE_TEST_AUTH: 'true'
+          ConnectionStrings__Wbos: Host=localhost;Port=5432;Database=wbos_test;Username=wbos_test;Password=disposable_test_password
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api > /tmp/wbos-api.log 2>&1 &
+          app_pid=$!
+          trap 'kill $app_pid 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5077/health/live >/dev/null; then break; fi
+            sleep 1
+          done
+          base=http://127.0.0.1:5077
+          origin="Origin: $base"
+          status() { curl -sS -o /dev/null -w '%{http_code}' "$@"; }
+          [ "$(status "$base/test-auth/workspace")" = 401 ]
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"name":"Example Person","business":"Example Business","email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/test-auth/register")" = 200 ]
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/test-auth/login")" = 401 ]
+          docker exec "$POSTGRES_CONTAINER" psql -U wbos_test -d wbos_test -c 'UPDATE "AspNetUsers" SET "EmailConfirmed" = true WHERE "Email" = '\''webtest@example.invalid'\'';'
+          [ "$(status -c /tmp/wbos-cookie -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/test-auth/login")" = 200 ]
+          [ "$(status -b /tmp/wbos-cookie "$base/test-auth/workspace")" = 403 ]
+          [ "$(status -b /tmp/wbos-cookie -X POST -H 'Origin: https://untrusted.invalid' "$base/test-auth/logout")" = 403 ]
+          [ "$(status -b /tmp/wbos-cookie -X POST -H "$origin" "$base/test-auth/logout")" = 204 ]
+          kill "$app_pid"
+          wait "$app_pid" || true
+          ASPNETCORE_ENVIRONMENT=Production dotnet run --no-build --configuration Release --project backend/Wbos.Api > /tmp/wbos-api-production.log 2>&1 &
+          app_pid=$!
+          for i in $(seq 1 30); do
+            if curl -fsS "$base/health/live" >/dev/null; then break; fi
+            sleep 1
+          done
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{}' "$base/test-auth/login")" = 404 ]
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exercise the WBOS account pages against PostgreSQL
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: wbos_test
+          PGDATABASE: wbos_schema_test
+          PGPASSWORD: disposable_test_password
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5077
+          WBOS_LOCAL_ACCOUNTS: 'true'
+          ConnectionStrings__Wbos: Host=127.0.0.1;Port=5432;Database=wbos_schema_test;Username=wbos_ci_api;Password=temporary_ci_only
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c "create role wbos_ci_api login password 'temporary_ci_only' in role wbos_runtime"
+          npm ci
+          npm run build
+          npm install --prefix "$RUNNER_TEMP/wbos-browser" playwright-core@1.56.1
+          export WBOS_PLAYWRIGHT="$RUNNER_TEMP/wbos-browser/node_modules/playwright-core"
+          export WBOS_TEST_MAIL_DIR="$RUNNER_TEMP/wbos-appdata/WBOS/Test mail"
+          export XDG_DATA_HOME="$RUNNER_TEMP/wbos-appdata"
+          mkdir -p "$XDG_DATA_HOME"
+          dotnet run --no-build --configuration Release --project backend/Wbos.Api > "$RUNNER_TEMP/wbos-accounts.log" 2>&1 &
+          api=$!
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 8764 > "$RUNNER_TEMP/wbos-web.log" 2>&1 &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5077/health/live >/dev/null && curl -fsS http://127.0.0.1:8764/login >/dev/null; then break; fi
+            sleep 1
+          done
+          node backend/postgres/check-account-ui.mjs

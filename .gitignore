@@ -6,6 +6,8 @@ node_modules/
 out/
 .wbos/
 .tools/
+backend/**/bin/
+backend/**/obj/
 .vercel/
 *.zip
 Run-WBOS.ps1

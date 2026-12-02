@@ -1,10 +1,17 @@
 import 'server-only';
+import {localAccounts, localCall} from './local-accounts';
 import { redirect } from 'next/navigation';
 import { authConfigured,metaConfigured } from './config';
 import { supabase,admin } from './supabase/server';
 import { decrypt } from './security';
 import { graph,type Phone } from './meta';
 export async function requireAccount() {
+ if(localAccounts()){
+   const res=await localCall('me').catch(()=>null);
+   if(!res?.ok) redirect('/login');
+   const {id,businessId,role}=await res.json() as {id:string;businessId:string;role:string};
+   return {user:{id},businessId,role};
+ }
  if(!authConfigured()) redirect('/login');
  const client=await supabase();const {data:{user},error}=await client.auth.getUser();
  if(error||!user)redirect('/login');
@@ -14,7 +21,7 @@ export async function requireAccount() {
  return {user,client,businessId:membership.business_id as string,role:membership.role as string};
 }
 export async function activeConnection(businessId:string) {
- if(!metaConfigured())return null;
+ if(localAccounts()||!metaConfigured())return null;
  const db=admin(); const {data:conn}=await db.from('whatsapp_connections').select('*').eq('business_id',businessId).eq('status','connected').maybeSingle();
  if(!conn)return null;
  const {data:secret}=await db.from('whatsapp_credentials').select('token_encrypted,expires_at').eq('business_id',businessId).maybeSingle();
