@@ -1,0 +1,75 @@
+name: Windows backend executable
+on:
+  push:
+    branches: [feature/local-postgres-pipeline]
+  pull_request:
+    paths: ['backend/**', '.github/workflows/windows-backend.yml']
+permissions:
+  contents: read
+jobs:
+  windows-account-test:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '55432'
+      PGUSER: postgres
+      PGDATABASE: wbos_test
+      PGPASSWORD: disposable_runner_only
+      WBOS_LOCAL_ACCOUNTS: 'true'
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://127.0.0.1:5077
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start a disposable loopback PostgreSQL cluster
+        run: |
+          $bin = Get-ChildItem "$env:ProgramFiles/PostgreSQL" -Directory | Sort-Object { [int]$_.Name } -Descending | Select-Object -First 1 | ForEach-Object { Join-Path $_.FullName bin }
+          $data = Join-Path $env:RUNNER_TEMP wbos-pg
+          $pw = Join-Path $env:RUNNER_TEMP wbos-pg-init.txt
+          [IO.File]::WriteAllText($pw, $env:PGPASSWORD)
+          & "$bin/initdb.exe" -D $data -U postgres -A scram-sha-256 --pwfile=$pw -E UTF8
+          if ($LASTEXITCODE) { throw 'initdb failed' }
+          & "$bin/pg_ctl.exe" -D $data -l "$env:RUNNER_TEMP/wbos-pg.log" -o "-h 127.0.0.1 -p 55432" -w start
+          if ($LASTEXITCODE) { throw 'PostgreSQL startup failed' }
+          & "$bin/createdb.exe" --maintenance-db=postgres wbos_test
+          if ($LASTEXITCODE) { throw 'Database creation failed' }
+          $env:PSQL = "$bin/psql.exe"
+          node backend/postgres/migrate.mjs
+          if ($LASTEXITCODE) { throw 'Migration failed' }
+          & $env:PSQL -X -v ON_ERROR_STOP=1 -f backend/postgres/verify.sql
+          if ($LASTEXITCODE) { throw 'Database isolation check failed' }
+          & $env:PSQL -X -v ON_ERROR_STOP=1 -c "create role wbos_ci_api login password 'ci_only_password' in role wbos_runtime"
+      - run: dotnet publish backend/Wbos.Api -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP/wbos-api"
+      - run: npm ci
+      - run: npm run build -- --webpack
+      - run: npm install --prefix "$env:RUNNER_TEMP/wbos-browser" playwright-core@1.56.1
+      - name: Run Wbos.Api.exe and test the account pages in Chrome
+        env:
+          ConnectionStrings__Wbos: Host=127.0.0.1;Port=55432;Database=wbos_test;Username=wbos_ci_api;Password=ci_only_password
+        run: |
+          $env:WBOS_PLAYWRIGHT = "$env:RUNNER_TEMP/wbos-browser/node_modules/playwright-core"
+          $env:WBOS_TEST_MAIL_DIR = "$env:LOCALAPPDATA/WBOS/Test mail"
+          $api = Start-Process "$env:RUNNER_TEMP/wbos-api/Wbos.Api.exe" -WindowStyle Hidden -PassThru
+          $web = Start-Process node -ArgumentList 'node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','8764' -WindowStyle Hidden -PassThru
+          try {
+            for ($i=0; $i -lt 40; $i++) {
+              if ($api.HasExited -or $web.HasExited) { throw 'WBOS process exited during startup' }
+              try {
+                Invoke-RestMethod http://127.0.0.1:5077/health/live | Out-Null
+                Invoke-WebRequest http://127.0.0.1:8764/login | Out-Null
+                break
+              } catch { Start-Sleep 1 }
+            }
+            node backend/postgres/check-account-ui.mjs
+            if ($LASTEXITCODE) { throw 'Browser test failed' }
+          } finally {
+            foreach ($process in @($api,$web)) {
+              if (!$process.HasExited) { Stop-Process -Id $process.Id }
+            }
+          }
