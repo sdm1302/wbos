@@ -51,6 +51,7 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
     options.ExpireTimeSpan = TimeSpan.FromHours(1);
     options.SlidingExpiration = false;
 });
+builder.AddGoogleLogin();
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
@@ -161,5 +162,7 @@ if (app.Environment.IsDevelopment() &&
     app.MapTestAuth();
 }
 app.MapPortal();
+app.MapGoogleLogin();
+app.MapMetaWebhook();
 await app.RunAsync();
 return 0;

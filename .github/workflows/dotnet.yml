@@ -69,6 +69,12 @@ jobs:
           [ "$(status -b /tmp/wbos-cookie "$base/test-auth/workspace")" = 403 ]
           [ "$(status -b /tmp/wbos-cookie -X POST -H 'Origin: https://untrusted.invalid' "$base/test-auth/logout")" = 403 ]
           [ "$(status -b /tmp/wbos-cookie -X POST -H "$origin" "$base/test-auth/logout")" = 204 ]
+          [ "$(status "$base/api/workspace")" = 401 ]
+          [ "$(status -b /tmp/wbos-cookie "$base/api/workspace")" = 403 ]
+          [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{"email":"webtest@example.invalid","password":"TestPassphrase!2026"}' "$base/api/account/login")" = 200 ]
+          [ "$(status -X POST -H 'Content-Type: application/json' -H 'Origin: https://untrusted.invalid' -d '{}' "$base/api/account/logout")" = 403 ]
+          [ "$(status "$base/api/whatsapp/webhook")" = 403 ]
+          [ "$(status "$base")" = 200 ]
           kill "$app_pid"
           wait "$app_pid" || true
           ASPNETCORE_ENVIRONMENT=Production dotnet run --no-build --configuration Release --project backend/Wbos.Api > /tmp/wbos-api-production.log 2>&1 &
