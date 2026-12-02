@@ -1,3 +1,13 @@
-import { requireAccount,activeConnection } from '@/lib/access';import { redirect } from 'next/navigation';import { Brand,WhatsApp } from '@/components/marks';import { CheckCircle2 } from 'lucide-react';import { signOut } from '@/app/actions';
-export const dynamic='force-dynamic';export const metadata={title:'Setup complete'};
-export default async function Page(){const {businessId}=await requireAccount();const connection=await activeConnection(businessId);if(!connection)redirect('/connect-whatsapp');return <main className="info-page"><Brand/><div className="section-kicker" style={{marginTop:55}}>A GOOD PLACE TO BEGIN</div><h1>You’re connected.<br/><em>Welcome to WBOS.</em></h1><div className="ready-check"><CheckCircle2/><div><strong>{connection.verified_name||'WhatsApp Business'}</strong><span>{connection.display_phone_number}</span></div></div><p>Your account and WhatsApp connection are ready. This release focuses on sign-in and onboarding. Messaging and dashboard features will be built in the next phase.</p><form action={signOut}><button className="primary-button">Sign out</button></form></main>}
+import { requireAccount, activeConnection } from '@/lib/access';
+import { redirect } from 'next/navigation';
+import { signOut } from '@/app/actions';
+export const dynamic = 'force-dynamic';
+export const metadata = {title:'Business workspace'};
+export default async function Page() {
+  const {businessId} = await requireAccount();
+  if (!await activeConnection(businessId)) redirect('/connect-whatsapp');
+  return <main style={{height:'100dvh',display:'flex',flexDirection:'column'}}>
+    <iframe title="WBOS business workspace" src="/business-workspace.html" style={{border:0,width:'100%',flex:1}}/>
+    <form action={signOut} style={{textAlign:'right',padding:'3px 18px'}}><button>Sign out</button></form>
+  </main>;
+}

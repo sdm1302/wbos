@@ -1,0 +1,14 @@
+@font-face{font-family:Manrope;src:url('./fonts/manrope-regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:Manrope;src:url('./fonts/manrope-semibold.ttf') format('truetype');font-weight:500 600;font-display:swap}
+@font-face{font-family:Manrope;src:url('./fonts/manrope-bold.ttf') format('truetype');font-weight:700 800;font-display:swap}
+:root {
+  --wbos-ink:#183e32;
+  --wbos-paper:#fbfbf6;
+  --wbos-muted:#4e6156;
+  --wbos-line:#cbd5cb;
+  --wbos-lime:#ddecad;
+  --wbos-action:#183e32;
+  --wbos-focus:#8d4900;
+  --wbos-sans:Manrope,"Segoe UI",Arial,sans-serif;
+  --wbos-display:Georgia,"Times New Roman",serif;
+}
