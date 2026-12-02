@@ -13,22 +13,24 @@ async function account(){
   const phone=await activeConnection(businessId);
   return phone ? {businessId,phone,role,db:admin()} : null;
 }
-type Template = {name:string;language:string;status:string;parameter_format?:string;components:{type:string;text?:string}[]};
+type Template = {name:string;language:string;status:string;parameter_format?:string;components:{type:string;text?:string;buttons?:{type:string;text:string;url?:string}[]}[]};
 async function availableTemplates(a:NonNullable<Awaited<ReturnType<typeof account>>>, name=''){
   const {data}=await a.db.from('whatsapp_credentials').select('token_encrypted').eq('business_id',a.businessId).single();
   if(!data)throw new Error('Missing connection');
   const token=decrypt(data.token_encrypted,process.env.TOKEN_ENCRYPTION_KEY!);
-  const result:{name:string;language:string;body:string;slots:number}[]=[];
+  const result:{name:string;language:string;body:string;slots:number;link_url:string;link_label:string}[]=[];
   const base=a.phone.waba_id+'/message_templates?fields=name,language,status,parameter_format,components&limit=100'+(name?'&name='+encodeURIComponent(name):'');
   let after='';
   do {
     const page=await graph<{data:Template[];paging?:{next?:string;cursors?:{after?:string}}}>(base+after,token);
     for(const t of page.data){
-      if(t.status!=='APPROVED'||t.parameter_format==='NAMED'||t.components.some(c=>!['BODY','FOOTER'].includes(c.type)))continue;
+      if(t.status!=='APPROVED'||t.parameter_format==='NAMED'||t.components.some(c=>!['BODY','FOOTER','BUTTONS'].includes(c.type)))continue;
       const body=t.components.find(c=>c.type==='BODY')?.text;if(!body)continue;
       const slots=new Set(Array.from(body.matchAll(/\{\{(\d+)\}\}/g),m=>Number(m[1])));
       if(slots.size>10||Array.from(slots).some(n=>n<1||n>slots.size))continue;
-      result.push({name:t.name,language:t.language,body,slots:slots.size});
+      const buttons=t.components.find(c=>c.type==='BUTTONS')?.buttons||[];
+      if(buttons.length>1||buttons.some(b=>b.type!=='URL'||!b.url?.startsWith('https://')||b.url.includes('{{')))continue;
+      result.push({name:t.name,language:t.language,body,slots:slots.size,link_url:buttons[0]?.url||'',link_label:buttons[0]?.text||''});
     }
     after=page.paging?.next&&page.paging.cursors?.after?'&after='+encodeURIComponent(page.paging.cursors.after):'';
   }while(after);
@@ -132,7 +134,26 @@ export async function POST(req:Request){
     const r=await db.from('crm_tasks').update({done:body.done===true}).eq('business_id',businessId).eq('id',id).select('id').single();
     return r.error?problem('Follow-up unavailable.',404):success();
   }
+  if(action==='submitCopy'){
+    const {data:c}=await db.from('crm_campaigns').select('*').eq('business_id',businessId).eq('id',id).eq('state','Draft').eq('custom_copy',true).single();
+    if(!c)return problem('Save the custom draft first.');
+    const creds=await db.from('whatsapp_credentials').select('token_encrypted').eq('business_id',businessId).single();
+    if(!creds.data)return problem('Reconnect WhatsApp.',403);
+    const components:Record<string,unknown>[]=[{type:'BODY',text:c.message_body,...(c.parameters.length?{example:{body_text:[c.parameters.map((p:string)=>p==='@first_name'?'Alex':p==='@full_name'?'Alex Morgan':p)]}}:{})}];
+    if(c.link_url)components.push({type:'BUTTONS',buttons:[{type:'URL',text:c.link_label,url:c.link_url}]});
+    try{await graph(a.phone.waba_id+'/message_templates',decrypt(creds.data.token_encrypted,process.env.TOKEN_ENCRYPTION_KEY!),'POST',{name:c.template,language:c.language,category:'MARKETING',components});return success()}
+    catch{return problem('Meta could not accept this submission. Check the wording, language and template name in WhatsApp Manager.',409)}
+  }
   if(action==='campaignState'){
+    if(str('state')==='Ready'){
+      const {data:c}=await db.from('crm_campaigns').select('*').eq('business_id',businessId).eq('id',id).single();
+      if(!c)return problem('Campaign unavailable.');
+      if(c.custom_copy){
+        try{const matches=await availableTemplates(a,c.template);
+          if(!matches.some(t=>t.language===c.language&&t.name===c.template&&t.body===c.message_body&&t.link_url===c.link_url&&t.link_label===c.link_label))return problem('Meta approval for this exact message and link is required before activation.',409)}
+        catch{return problem('Unable to check Meta approval.',502)}
+      }
+    }
     const allowed:Record<string,string[]>={Ready:['Draft','Paused'],Paused:['Ready'],Archived:['Ready','Draft','Paused']};
     const from=allowed[str('state')];if(!from)return problem('Invalid campaign state.');
     const changed=await db.from('crm_campaigns').update({state:str('state')}).eq('business_id',businessId).eq('id',id).in('state',from).select('id').single();
@@ -145,10 +166,23 @@ export async function POST(req:Request){
        (cap!==null&&(!Number.isInteger(cap)||cap<1||cap>100000))||!Number.isInteger(batch)||batch<1||batch>100||!Array.isArray(parameters)||
        parameters.some(p=>typeof p!=='string'||!p.trim()||p.length>200||/[\r\n\t]/.test(p)))return problem('Check the campaign settings.');
     let template;
-    try{template=(await availableTemplates(a,str('template'))).find(t=>t.name===str('template')&&t.language===str('language'))}
-    catch{return problem('Could not verify the approved template.',502)}
-    if(!template||parameters.length!==template.slots)return problem('Select an approved text template and fill all variables.');
-    const row={name:str('name'),template:template.name,language:template.language,message_body:template.body,parameters,segment:str('segment'),owner_filter:str('owner_filter'),list_id:str('list_id')||null,recipient_limit:cap,batch_size:batch};
+    if(body.custom_copy===true){
+      const copy=str('message_body'),url=str('link_url'),label=str('link_label');
+      const tokens=Array.from(copy.matchAll(/\{\{(\d+)\}\}/g),m=>Number(m[1]));
+      if(!copy||copy.length>1024||tokens.length>10||!/^([a-z]{2,3})(_[A-Z]{2})?$/.test(str('language'))||
+        (copy.replace(/\{\{\d+\}\}/g,'').match(/[{}]/))||tokens.some((v,i)=>v!==i+1)||tokens.length!==parameters.length)return problem('Check the message and its numbered variables.');
+      if(url){try{const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||url.length>2000||!label||label.length>25)throw Error()}catch{return problem('Use an HTTPS link and a button label of 1–25 characters.')}}
+      template={name:str('template'),language:str('language'),body:copy,slots:tokens.length,link_url:url,link_label:url?label:''};
+    }else{
+      try{template=(await availableTemplates(a,str('template'))).find(t=>t.name===str('template')&&t.language===str('language'))}
+      catch{return problem('Could not verify the approved template.',502)}
+    }
+    if(!template||parameters.length!==template.slots)return problem('Select a template and fill all variables.');
+    const local=str('schedule_local')||null,zone=str('schedule_zone')||'UTC';
+    try{new Intl.DateTimeFormat('en',{timeZone:zone})}catch{return problem('Choose a valid time zone.')}
+    const start=str('window_start')||'00:00',end=str('window_end')||'24:00',days=body.send_days??[1,2,3,4,5,6,7];
+    if((local&&!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)||!(end==='24:00'||/^([01]\d|2[0-3]):[0-5]\d$/.test(end))||start>=end||!Array.isArray(days)||!days.length||days.some(d=>!Number.isInteger(d)||d<1||d>7))return problem('Check your date, days and delivery window.');
+    const row={name:str('name'),template:template.name,language:template.language,message_body:template.body,custom_copy:body.custom_copy===true,link_url:template.link_url,link_label:template.link_label,schedule_local:local,schedule_zone:zone,window_start:start,window_end:end,send_days:days,parameters,segment:str('segment'),owner_filter:str('owner_filter'),list_id:str('list_id')||null,recipient_limit:cap,batch_size:batch};
     const r=id?await db.from('crm_campaigns').update(row).eq('id',id).eq('business_id',businessId).eq('state','Draft').select('id').single():
        await db.from('crm_campaigns').insert({...row,business_id:businessId,state:'Draft'});
     return r.error?problem('Only drafts can be edited.',409):success();
