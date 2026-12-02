@@ -18,7 +18,7 @@ alter table public.crm_list_contacts enable row level security;
 revoke all on public.crm_lists,public.crm_list_contacts from public,anon,authenticated;
 grant select,insert,update,delete on public.crm_lists,public.crm_list_contacts to service_role;
 alter table public.crm_campaigns add column list_id uuid,add foreign key(business_id,list_id) references public.crm_lists(business_id,id);
-create function public.import_lead_list(tenant uuid,request_id uuid,list_name text,records jsonb) returns uuid language plpgsql set search_path='' as $
+create function public.import_lead_list(tenant uuid,request_id uuid,list_name text,records jsonb) returns uuid language plpgsql set search_path='' as $import$
 declare r record; cid uuid;
 begin
  if jsonb_typeof(records)<>'array' or jsonb_array_length(records) not between 1 and 5000 or length(trim(list_name)) not between 1 and 100 then raise exception 'Invalid list'; end if;
@@ -33,7 +33,7 @@ begin
    insert into public.crm_list_contacts(business_id,list_id,contact_id) values(tenant,request_id,cid);
  end loop;
  return request_id;
-end $;
+end $import$;
 revoke all on function public.import_lead_list(uuid,uuid,text,jsonb) from public,anon,authenticated;
 grant execute on function public.import_lead_list(uuid,uuid,text,jsonb) to service_role;
 create function public.guard_campaign_submission() returns trigger language plpgsql set search_path='' as $$
