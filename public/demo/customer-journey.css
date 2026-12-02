@@ -1,0 +1,26 @@
+.journey-link {
+  display: inline-flex;
+  align-items: center;
+  padding: .55rem .85rem;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.journey-phone {
+  max-width: 25rem;
+  margin: 1.25rem auto 0;
+  padding: 1rem;
+  border: 1px solid #9cae9f;
+  border-radius: 1.25rem;
+  background: #f2f5ec;
+}
+.journey-phone > strong { display: block; border-bottom: 1px solid #cad4c6; padding-bottom: .75rem; }
+.journey-phone .bubble { max-width: 90%; margin-block: 1rem; }
+.recipient .shell { display: block; }
+.recipient aside { display: none; }
+.recipient .main { max-width: 36rem; margin: auto; }
+.recipient header { height: auto; min-height: 3.25rem; gap: .5rem; flex-wrap: wrap; }
+.recipient .panel { overflow-wrap: anywhere; }
+.recipient textarea { width: 100%; min-height: 5rem; }
+.recipient .row { flex-wrap: wrap; }
+#fields details summary { cursor: pointer; padding-block: .5rem; }
+

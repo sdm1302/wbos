@@ -16,3 +16,8 @@
 .brand{color:var(--ink)}
 @media(max-width:620px){.field input{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.number-choice { margin: 1rem 0; padding: 1rem; border: 1px solid #becdbd; border-radius: 12px; }
+.number-choice legend { font-weight: 700; padding: 0 .3rem; }
+.number-choice label { display: flex; align-items: center; gap: .7rem; min-height: 44px; cursor: pointer; }
+.number-choice input { accent-color: #214a39; }
