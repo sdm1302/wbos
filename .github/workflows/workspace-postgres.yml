@@ -1,7 +1,7 @@
 name: Business workspace PostgreSQL checks
 on:
   pull_request:
-    paths: ['supabase/migrations/002_business_workspace.sql','supabase/tests/workspace.sql','.github/workflows/workspace-postgres.yml']
+    paths: ['supabase/migrations/*.sql','supabase/tests/workspace.sql','.github/workflows/workspace-postgres.yml']
 jobs:
   postgres:
     runs-on: ubuntu-latest
@@ -21,4 +21,5 @@ jobs:
       - run: |
           psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls; create table public.businesses(id uuid primary key);'
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/002_business_workspace.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/003_sales_tools.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/workspace.sql

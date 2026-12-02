@@ -5,7 +5,7 @@ import { decrypt } from '@/lib/security';
 
 export const dynamic='force-dynamic';
 const stages=['New','Qualified','Won','Lost'];
-const tables=['crm_contacts','crm_messages','crm_campaigns','crm_tasks'] as const;
+const tables=['crm_contacts','crm_messages','crm_campaigns','crm_tasks','crm_products','crm_deals','crm_quotes','crm_snippets'] as const;
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function problem(message:string,status=400){return Response.json({error:message},{status});}
 async function account(){
@@ -24,7 +24,7 @@ export async function GET(){
       rows.push(...page.data);if(page.data.length<500)return rows;
     }
   }));
-  return Response.json({contacts:data[0],messages:data[1],campaigns:data[2],tasks:data[3],business:a.phone.verified_name||a.phone.display_phone_number},{headers:{'Cache-Control':'private, no-store'}});
+  return Response.json({contacts:data[0],messages:data[1],campaigns:data[2],tasks:data[3],products:data[4],deals:data[5],quotes:data[6],snippets:data[7],business:a.phone.verified_name||a.phone.display_phone_number},{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function POST(req:Request){
   if(req.headers.get('origin')!==new URL(req.url).origin)return problem('Invalid origin.',403);
@@ -35,6 +35,48 @@ export async function POST(req:Request){
   const str=(k:string)=>typeof body[k]==='string'?body[k].trim():'';
   const action=str('action'),id=str('id'),contactId=str('contact_id');
   const success=()=>Response.json({ok:true});
+  const currency=str('currency');
+  const validCurrency=['USD','INR','EUR','GBP'].includes(currency);
+  const amount=str('amount');
+  const validAmount=/^\d{1,7}(\.\d{1,2})?$/.test(amount);
+  const minor=Math.round(Number(amount)*100);
+  const title=str('title');
+  if(action==='product'||action==='snippet'||action==='deal'){
+    if(!title||title.length>140)return problem('Enter a title of up to 140 characters.');
+    if(action!=='snippet'&&(!validCurrency||!validAmount))return problem('Check the amount and currency.');
+    if(action==='deal'&&(!idPattern.test(contactId)||!['Discovery','Proposal','Negotiation','Won','Lost'].includes(str('stage'))||!/^\d{4}-\d{2}-\d{2}$/.test(str('close_date'))))return problem('Check the customer, stage and close date.');
+    if(action==='snippet'&&(!str('body')||str('body').length>4000))return problem('Enter a reply of up to 4,000 characters.');
+    if(str('description').length>2000)return problem('Keep the description under 2,000 characters.');
+    const table=action==='product'?'crm_products':action==='deal'?'crm_deals':'crm_snippets';
+    const row=action==='product'?{name:title,description:str('description'),currency,price_minor:minor}:
+      action==='deal'?{title,contact_id:contactId,stage:str('stage'),close_date:str('close_date'),currency,value_minor:minor}:{title,body:str('body')};
+    const result=id?await db.from(table).update(row).eq('business_id',businessId).eq('id',id).select('id').single():
+      await db.from(table).insert({...row,business_id:businessId});
+    return result.error?problem('Unable to save this record.',409):success();
+  }
+  if(action==='quoteStatus'){
+    const status=str('status');
+    if(!['Draft','Shared','Accepted','Declined'].includes(status))return problem('Invalid quote status.');
+    const result=await db.from('crm_quotes').update({status}).eq('business_id',businessId).eq('id',id).select('id').single();
+    return result.error?problem('Quote unavailable.',404):success();
+  }
+  if(action==='quote'){
+    if(!idPattern.test(id)||!Array.isArray(body.items)||body.items.length<1||body.items.length>30||!/^\d{4}-\d{2}-\d{2}$/.test(str('valid_until')))return problem('Check the items and expiry date.');
+    const lines=body.items as {product_id:string;quantity:number}[];
+    if(lines.some(l=>!l||!idPattern.test(l.product_id)||!Number.isInteger(l.quantity)||l.quantity<1||l.quantity>999))return problem('Use quantities between 1 and 999.');
+    const products=await db.from('crm_products').select('id,name,currency,price_minor').eq('business_id',businessId).in('id',lines.map(l=>l.product_id));
+    const customer=await db.from('crm_contacts').select('name').eq('business_id',businessId).eq('id',contactId).single();
+    if(products.error||customer.error)return problem('Customer or products unavailable.');
+    const items=[];
+    for(const line of lines){
+      const p=products.data.find(p=>p.id===line.product_id);
+      if(!p||p.currency!==products.data[0]?.currency)return problem('Choose items in one currency.');
+      items.push({name:p.name,product_id:p.id,unit_minor:p.price_minor,quantity:line.quantity});
+    }
+    const total=items.reduce((sum,item)=>sum+item.unit_minor*item.quantity,0);
+    const result=await db.from('crm_quotes').insert({id,business_id:businessId,contact_id:contactId,customer_name:customer.data.name,currency:products.data[0].currency,valid_until:str('valid_until'),items,total_minor:total});
+    return result.error?problem('Quote could not be created. Refresh before retrying.',409):success();
+  }
   if(action==='contact'){
     const phone=str('phone').replace(/[\s()+-]/g,''),name=str('name'),stage=str('stage');
     if(!name||name.length>100||!/^\d{7,15}$/.test(phone)||!stages.includes(stage)||str('notes').length>2000||str('owner_name').length>100)return problem('Check the contact details.');

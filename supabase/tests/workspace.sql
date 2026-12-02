@@ -12,4 +12,19 @@ do $$ begin
   if exists(select from crm_contacts where consent) then raise exception 'Unexpected consent'; end if;
   if has_table_privilege('authenticated','crm_messages','select') or has_table_privilege('anon','crm_contacts','insert') then raise exception 'Unexpected direct client access'; end if;
 end $$;
+insert into crm_products(business_id,name,price_minor,currency) select business_id,'Consultation',12000,'INR' from crm_contacts;
+insert into crm_deals(business_id,contact_id,title,value_minor,currency,stage,close_date) select business_id,id,'New deal',24000,'INR','Proposal',current_date from crm_contacts;
+insert into crm_quotes(business_id,contact_id,customer_name,items,total_minor,currency,valid_until)
+ select c.business_id,c.id,c.name,jsonb_build_array(jsonb_build_object('name',p.name,'product_id',p.id,'unit_minor',p.price_minor,'quantity',2)),p.price_minor*2,p.currency,current_date
+ from crm_contacts c join crm_products p on p.business_id=c.business_id;
+update crm_products set price_minor=16000;
+insert into crm_snippets(business_id,title,body) select business_id,'Welcome','How can we help?' from crm_contacts;
+do $ begin
+ if (select total_minor from crm_quotes)<>24000 or (select (items->0->>'unit_minor')::bigint from crm_quotes)<>12000 then raise exception 'Quote snapshot changed'; end if;
+ if has_table_privilege('authenticated','crm_deals','insert') or has_table_privilege('anon','crm_quotes','select') then raise exception 'Unexpected sales table access'; end if;
+ begin
+ insert into crm_deals(business_id,contact_id,title,value_minor,currency,stage,close_date) select '00000000-0000-4000-8000-000000000002',id,'Wrong tenant',0,'USD','Discovery',current_date from crm_contacts;
+ raise exception 'Deal accepted foreign contact';
+ exception when foreign_key_violation then null; end;
+end $;
 rollback;
