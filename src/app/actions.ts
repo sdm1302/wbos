@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { authConfigured, appUrl } from '@/lib/config';
 import { supabase } from '@/lib/supabase/server';
-export type FormState = {error?:string; success?:string};
+export type FormState = {error?:string; success?:string;localPickup?:boolean};
 const missing = {error:'WBOS is not connected to its sign-in service yet. Follow the setup guide in WBO/README.md.'};
 const field = (f:FormData,k:string) => String(f.get(k)||'').trim();
 export async function authenticate(_:FormState,form:FormData):Promise<FormState> {
@@ -17,7 +17,7 @@ export async function authenticate(_:FormState,form:FormData):Promise<FormState>
     if(!result) return {error:'The local account service is unavailable. Please try again.'};
     if(result.status===429) return {error:'Too many attempts. Please wait a minute and try again.'};
     if(!result.ok) return {error:mode==='signup'?'Check your name, business and email. Use 12 to 128 characters with uppercase, lowercase, a number and a symbol.':'Unable to sign in. Check your password and confirm your email first.'};
-    if(mode!=='login') return {success:'Open the latest matching message in the WBOS Test mail folder on this computer and open its link.'};
+    if(mode!=='login') return {localPickup:true,success:'Press Win + R, enter %LOCALAPPDATA%\\WBOS\\Test mail and press Enter. Open the newest message for your address and copy its link into this browser.'};
     const session=result.headers.getSetCookie().find(v=>v.startsWith(sessionName+'='))?.split(';')[0].slice(sessionName.length+1);
     if(!session) return {error:'Unable to establish a session. Please try again.'};
     (await cookies()).set(sessionName,session,localCookie);
