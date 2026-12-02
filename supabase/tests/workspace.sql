@@ -47,14 +47,17 @@ begin
    raise exception 'Cap failed';
  exception when raise_exception then if sqlerrm<>'Campaign recipient limit reached' then raise; end if; end;
 end $test$;
+reset role;
 do $schedule$
 declare c crm_campaigns; cid uuid; mid uuid;
 begin
  select * into c from crm_campaigns limit 1;
  c.schedule_local='2030-01-07 10:00';c.schedule_zone='Asia/Kolkata';c.window_start='09:00';c.window_end='18:00';c.send_days=array[1,2,3,4,5];
  if public.campaign_time_open(c,'2030-01-07 04:29+00') or not public.campaign_time_open(c,'2030-01-07 04:30+00') or public.campaign_time_open(c,'2030-01-07 12:30+00') or public.campaign_time_open(c,'2030-01-12 06:30+00') then raise exception 'Schedule boundary failed'; end if;
+ alter table crm_campaigns disable trigger future_campaign;
  insert into crm_campaigns(business_id,name,template,language,segment,state,schedule_local,schedule_zone,recipient_limit)
- values(c.business_id,'Scheduled','example','en_US','New','Ready',clock_timestamp() at time zone 'UTC','UTC',1) returning id into cid;
+ values(c.business_id,'Scheduled','example','en_US','New','Ready',now() at time zone 'UTC','UTC',1) returning id into cid;
+ alter table crm_campaigns enable trigger future_campaign;
  if not exists(select from public.claim_due_campaigns() d where d.id=cid) then raise exception 'Campaign not claimed'; end if;
  select message_id into mid from public.reserve_campaign_recipient(cid);
  if mid is null or exists(select from public.reserve_campaign_recipient(cid)) then raise exception 'Reservation cap failed'; end if;

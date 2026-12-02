@@ -11,6 +11,15 @@ alter table public.crm_campaigns
  add column worker_after timestamptz not null default '-infinity',
  add column finished_at timestamptz,
  add constraint campaign_window check(window_start<window_end and cardinality(send_days)>0 and send_days <@ array[1,2,3,4,5,6,7]::smallint[]);
+create function public.check_campaign_start() returns trigger language plpgsql set search_path='' as $fn$
+begin
+ if new.schedule_local is not null then
+   if (new.schedule_local at time zone new.schedule_zone) <= clock_timestamp() then raise exception 'Choose a future campaign start'; end if;
+   if ((new.schedule_local at time zone new.schedule_zone) at time zone new.schedule_zone) <> new.schedule_local then raise exception 'Local time does not exist in this time zone'; end if;
+ end if;
+ return new;
+end $fn$;
+create trigger future_campaign before insert or update of schedule_local,schedule_zone on public.crm_campaigns for each row execute function public.check_campaign_start();
 create index crm_due_campaigns on public.crm_campaigns(worker_after) where state='Ready' and schedule_local is not null and finished_at is null;
 create function public.campaign_time_open(c public.crm_campaigns, at_time timestamptz) returns boolean language sql stable set search_path='' as $fn$
  select c.schedule_local is null or (c.finished_at is null and at_time >= (c.schedule_local at time zone c.schedule_zone)

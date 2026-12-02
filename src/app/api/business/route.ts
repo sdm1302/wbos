@@ -134,6 +134,14 @@ export async function POST(req:Request){
     const r=await db.from('crm_tasks').update({done:body.done===true}).eq('business_id',businessId).eq('id',id).select('id').single();
     return r.error?problem('Follow-up unavailable.',404):success();
   }
+    const local=str('schedule_local')||null,zone=str('schedule_zone')||'UTC';
+    try{new Intl.DateTimeFormat('en',{timeZone:zone})}catch{return problem('Choose a valid time zone.')}
+    const start=str('window_start')||'00:00',end=str('window_end')||'24:00',days=body.send_days??[1,2,3,4,5,6,7];
+    if((action==='reschedule'||action==='campaign')&&((local&&!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)||!(end==='24:00'||/^([01]\d|2[0-3]):[0-5]\d$/.test(end))||start>=end||!Array.isArray(days)||!days.length||days.some(d=>!Number.isInteger(d)||d<1||d>7)))return problem('Check your date, days and delivery window.');
+  if(action==='reschedule'){
+    const result=await db.from('crm_campaigns').update({schedule_local:local,schedule_zone:zone,window_start:start,window_end:end,send_days:days,finished_at:null,worker_after:new Date().toISOString()}).eq('business_id',businessId).eq('id',id).neq('state','Archived').select('id').single();
+    return result.error?problem('Check the future start time and campaign status.',409):success();
+  }
   if(action==='submitCopy'){
     const {data:c}=await db.from('crm_campaigns').select('*').eq('business_id',businessId).eq('id',id).eq('state','Draft').eq('custom_copy',true).single();
     if(!c)return problem('Save the custom draft first.');
@@ -178,10 +186,6 @@ export async function POST(req:Request){
       catch{return problem('Could not verify the approved template.',502)}
     }
     if(!template||parameters.length!==template.slots)return problem('Select a template and fill all variables.');
-    const local=str('schedule_local')||null,zone=str('schedule_zone')||'UTC';
-    try{new Intl.DateTimeFormat('en',{timeZone:zone})}catch{return problem('Choose a valid time zone.')}
-    const start=str('window_start')||'00:00',end=str('window_end')||'24:00',days=body.send_days??[1,2,3,4,5,6,7];
-    if((local&&!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local))||!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)||!(end==='24:00'||/^([01]\d|2[0-3]):[0-5]\d$/.test(end))||start>=end||!Array.isArray(days)||!days.length||days.some(d=>!Number.isInteger(d)||d<1||d>7))return problem('Check your date, days and delivery window.');
     const row={name:str('name'),template:template.name,language:template.language,message_body:template.body,custom_copy:body.custom_copy===true,link_url:template.link_url,link_label:template.link_label,schedule_local:local,schedule_zone:zone,window_start:start,window_end:end,send_days:days,parameters,segment:str('segment'),owner_filter:str('owner_filter'),list_id:str('list_id')||null,recipient_limit:cap,batch_size:batch};
     const r=id?await db.from('crm_campaigns').update(row).eq('id',id).eq('business_id',businessId).eq('state','Draft').select('id').single():
        await db.from('crm_campaigns').insert({...row,business_id:businessId,state:'Draft'});
