@@ -13,5 +13,5 @@ for (const name of ['regular','semibold','bold']) {
 }
 const directory = await (await fetch(origin + '/preview-directory.html')).text();
 assert.equal((directory.match(/<tbody>/g) || []).length, 2);
-assert.equal((directory.match(/<td><strong><a href=/g) || []).length, 18);
-console.log('Six original screens, workspace, shared fonts and eighteen preview links verified.');
+assert.equal((directory.match(/<td><strong><a href=/g) || []).length, 19);
+console.log('Six original screens, workspace, shared fonts and nineteen preview links verified.');

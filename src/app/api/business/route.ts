@@ -5,7 +5,7 @@ import { decrypt } from '@/lib/security';
 
 export const dynamic='force-dynamic';
 const stages=['New','Qualified','Won','Lost'];
-const tables=['crm_contacts','crm_messages','crm_campaigns','crm_tasks','crm_products','crm_deals','crm_quotes','crm_snippets','crm_lists','crm_list_contacts'] as const;
+const tables=['crm_contacts','crm_messages','crm_campaigns','crm_tasks','crm_products','crm_deals','crm_quotes','crm_snippets','crm_lists','crm_list_contacts','crm_field_definitions'] as const;
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function problem(message:string,status=400){return Response.json({error:message},{status});}
 async function account(){
@@ -53,7 +53,7 @@ export async function GET(req:Request){
   }));
   const profile=await a.db.from('businesses').select('public_name,website,contact_email,description').eq('id',a.businessId).single();
   if(profile.error)throw new Error('Profile unavailable');
-  return Response.json({profile:profile.data,canEditProfile:['owner','admin'].includes(a.role),lists:data[8],listContacts:data[9],contacts:data[0],messages:data[1],campaigns:data[2],tasks:data[3],products:data[4],deals:data[5],quotes:data[6],snippets:data[7],business:profile.data.public_name||a.phone.verified_name||a.phone.display_phone_number},{headers:{'Cache-Control':'private, no-store'}});
+  return Response.json({fieldDefinitions:data[10],profile:profile.data,canEditProfile:['owner','admin'].includes(a.role),lists:data[8],listContacts:data[9],contacts:data[0],messages:data[1],campaigns:data[2],tasks:data[3],products:data[4],deals:data[5],quotes:data[6],snippets:data[7],business:profile.data.public_name||a.phone.verified_name||a.phone.display_phone_number},{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function POST(req:Request){
   if(req.headers.get('origin')!==new URL(req.url).origin)return problem('Invalid origin.',403);
@@ -71,12 +71,38 @@ export async function POST(req:Request){
     const r=await db.from('businesses').update({public_name:name,website,contact_email:email,description}).eq('id',businessId);
     return r.error?problem('Profile update failed.'):success();
   }
+  if(action==='defineField'){
+    const label=str('label'),key=str('field_key');
+    if(!label||label.length>60||!(/^[a-z][a-z0-9_]{0,39}$/).test(key))return problem('Enter a label and a valid column key.');
+    const r=await db.from('crm_field_definitions').insert({business_id:businessId,label,field_key:key});
+    return r.error?problem('This column name is reserved or already exists.',409):success();
+  }
+  const needsFields=['fieldValues','importLeads','campaign'].includes(action);
+  const defs=needsFields?await db.from('crm_field_definitions').select('field_key').eq('business_id',businessId):null;
+  if(defs?.error)return problem('Field definitions unavailable.',503);
+  const knownFields=new Set(['product','scheme','service',...(defs?.data||[]).map(d=>d.field_key)]);
+  function fieldValues(value:unknown){
+    if(!value||typeof value!=='object'||Array.isArray(value))return null;
+    const result:Record<string,string>=Object.create(null);
+    for(const [key,v] of Object.entries(value)){
+      if(!knownFields.has(key)||typeof v!=='string'||v.length>200||/[\r\n\t]/.test(v))return null;
+      if(v.trim())result[key]=v.trim();
+    }
+    return result;
+  }
+  if(action==='fieldValues'){
+    const values=fieldValues(body.field_values);
+    if(!values)return problem('Each customer value must be a single line of up to 200 characters.');
+    const r=await db.from('crm_contacts').update({field_values:values}).eq('business_id',businessId).eq('id',id).eq('field_values',JSON.stringify(body.previous||{})).select('id').single();
+    return r.error?problem('Contact fields changed. Refresh before saving.',409):success();
+  }
   if(action==='importLeads'){
     if(!idPattern.test(id)||!str('name')||str('name').length>100||!Array.isArray(body.records)||!body.records.length||body.records.length>5000)return problem('Import 1–5,000 valid contacts into a named list.');
     const records=[];
     for(const row of body.records){
       if(!row||typeof row.name!=='string'||!row.name.trim()||row.name.length>100||typeof row.phone!=='string'||!/^[1-9]\d{6,14}$/.test(row.phone)||!stages.includes(row.stage)||typeof row.consent!=='boolean'||typeof row.owner_name!=='string'||row.owner_name.length>100)return problem('Invalid import row.');
-      records.push({name:row.name.trim(),phone:row.phone,stage:row.stage,owner_name:row.owner_name.trim(),consent:row.consent});
+      const values=fieldValues(row.field_values||{});if(!values)return problem('Invalid customer field in CSV.');
+      records.push({field_values:values,name:row.name.trim(),phone:row.phone,stage:row.stage,owner_name:row.owner_name.trim(),consent:row.consent});
     }
     const r=await db.rpc('import_lead_list',{tenant:businessId,request_id:id,list_name:str('name'),records});
     return r.error?problem('Could not import this list.',409):success();
@@ -147,7 +173,7 @@ export async function POST(req:Request){
     if(!c)return problem('Save the custom draft first.');
     const creds=await db.from('whatsapp_credentials').select('token_encrypted').eq('business_id',businessId).single();
     if(!creds.data)return problem('Reconnect WhatsApp.',403);
-    const components:Record<string,unknown>[]=[{type:'BODY',text:c.message_body,...(c.parameters.length?{example:{body_text:[c.parameters.map((p:string)=>p==='@first_name'?'Alex':p==='@full_name'?'Alex Morgan':p)]}}:{})}];
+    const components:Record<string,unknown>[]=[{type:'BODY',text:c.message_body,...(c.parameters.length?{example:{body_text:[c.parameters.map((p:string)=>p==='@first_name'?'Alex':p==='@full_name'?'Alex Morgan':p.startsWith('@field:')?'Example '+p.slice(7):p)]}}:{})}];
     if(c.link_url)components.push({type:'BUTTONS',buttons:[{type:'URL',text:c.link_label,url:c.link_url}]});
     try{await graph(a.phone.waba_id+'/message_templates',decrypt(creds.data.token_encrypted,process.env.TOKEN_ENCRYPTION_KEY!),'POST',{name:c.template,language:c.language,category:'MARKETING',components});return success()}
     catch{return problem('Meta could not accept this submission. Check the wording, language and template name in WhatsApp Manager.',409)}
@@ -185,6 +211,7 @@ export async function POST(req:Request){
       try{template=(await availableTemplates(a,str('template'))).find(t=>t.name===str('template')&&t.language===str('language'))}
       catch{return problem('Could not verify the approved template.',502)}
     }
+    if(parameters.some(p=>p.startsWith('@field:')&&!knownFields.has(p.slice(7))))return problem('Unknown customer field.');
     if(!template||parameters.length!==template.slots)return problem('Select a template and fill all variables.');
     const row={name:str('name'),template:template.name,language:template.language,message_body:template.body,custom_copy:body.custom_copy===true,link_url:template.link_url,link_label:template.link_label,schedule_local:local,schedule_zone:zone,window_start:start,window_end:end,send_days:days,parameters,segment:str('segment'),owner_filter:str('owner_filter'),list_id:str('list_id')||null,recipient_limit:cap,batch_size:batch};
     const r=id?await db.from('crm_campaigns').update(row).eq('id',id).eq('business_id',businessId).eq('state','Draft').select('id').single():
@@ -205,7 +232,8 @@ export async function POST(req:Request){
     const campaign=await db.from('crm_campaigns').select('*').eq('business_id',businessId).eq('id',str('campaign_id')).single();
     if(!campaign.data||campaign.data.state!=='Ready'||(campaign.data.owner_filter&&campaign.data.owner_filter!==c.owner_name)||!c.consent||(campaign.data.segment!=='All'&&campaign.data.segment!==c.stage))return problem('Contact is outside the opted-in audience.',403);
     campaignId=campaign.data.id;message=campaign.data.template;
-    const values=(campaign.data.parameters as string[]).map(p=>p==='@first_name'?c.name.trim().split(/\s+/)[0]:p==='@full_name'?c.name:p);
+    const values=(campaign.data.parameters as string[]).map(p=>p==='@first_name'?c.name.trim().split(/\s+/)[0]:p==='@full_name'?c.name:p.startsWith('@field:')?String(c.field_values?.[p.slice(7)]||''):p);
+    if(values.some(v=>!v))return problem('Missing required customer field.',409);
     payload={type:'template',template:{name:message,language:{code:campaign.data.language},...(values.length?{components:[{type:'body',parameters:values.map(text=>({type:'text',text}))}]}:{})}};
     message=(campaign.data.message_body||message).replace(/\{\{(\d+)\}\}/g,(_:string,n:string)=>values[Number(n)-1]??'');
   } else if(!['reply','note'].includes(action)||!message||message.length>4000)return problem('Enter a message of up to 4,000 characters.');

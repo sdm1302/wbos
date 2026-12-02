@@ -63,4 +63,22 @@ begin
  if mid is null or exists(select from public.reserve_campaign_recipient(cid)) then raise exception 'Reservation cap failed'; end if;
  if has_function_privilege('anon','public.reserve_campaign_recipient(uuid)','execute') then raise exception 'Public worker access'; end if;
 end $schedule$;
+do $fields$
+declare tenant uuid:='00000000-0000-4000-8000-000000000001'; campaign uuid; rec record;
+begin
+ update crm_contacts set field_values='{"product":"Retail kit"}' where business_id=tenant and phone='12025550103';
+ perform public.import_lead_list(tenant,gen_random_uuid(),'Catalogue updates','[{"name":"Example","phone":"12025550103","stage":"New","consent":false,"owner_name":"","field_values":{"product":"Other","scheme":"Launch"}}]');
+ if (select field_values from crm_contacts where business_id=tenant and phone='12025550103') <> '{"product":"Retail kit","scheme":"Launch"}'::jsonb then raise exception 'Import overwrote saved product';end if;
+ insert into crm_campaigns(business_id,name,template,language,segment,state,parameters) values(tenant,'Personal offers','offer','en_US','All','Ready','["@field:product","@field:scheme"]') returning id into campaign;
+ begin
+  insert into crm_messages(business_id,contact_id,campaign_id,body,direction) select tenant,id,campaign,'Example','outgoing' from crm_contacts where phone='12025550102' and business_id=tenant;
+  raise exception 'Missing values accepted';
+ exception when raise_exception then if sqlerrm<>'Missing recipient field' then raise;end if;end;
+ alter table crm_campaigns disable trigger future_campaign;
+ update crm_campaigns set schedule_local=now() at time zone 'UTC' where id=campaign;
+ alter table crm_campaigns enable trigger future_campaign;
+ select * into rec from public.reserve_campaign_recipient(campaign);
+ if rec.phone is distinct from '12025550103' or rec.customer_fields->>'product' is distinct from 'Retail kit' then raise exception 'Incorrect recipient merge values';end if;
+ if exists(select from public.reserve_campaign_recipient(campaign)) then raise exception 'Unexpected eligible customer';end if;
+end $fields$;
 rollback;

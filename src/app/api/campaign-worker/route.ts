@@ -20,7 +20,7 @@ export async function POST(req:Request){
     for(let i=0;i<c.batch_size&&Date.now()<deadline;i++){
       const {data,error:claimError}=await db.rpc('reserve_campaign_recipient',{cid:c.id});
       if(claimError||!data?.length)break;
-      const r=data[0],values=c.parameters.map(v=>v==='@first_name'?r.customer_name.split(/\s+/)[0]:v==='@full_name'?r.customer_name:v);
+      const r=data[0],values=c.parameters.map(v=>v==='@first_name'?r.customer_name.split(/\s+/)[0]:v==='@full_name'?r.customer_name:v.startsWith('@field:')?r.customer_fields[v.slice(7)]:v);
       const text=c.message_body.replace(/\{\{(\d+)\}\}/g,(_,n)=>values[Number(n)-1]||'');
       try{
         const sent=await graph<{messages:{id:string}[]}>(phone.phone_number_id+'/messages',token,'POST',{messaging_product:'whatsapp',to:r.phone,biz_opaque_callback_data:r.message_id,type:'template',template:{name:c.template,language:{code:c.language},...(values.length?{components:[{type:'body',parameters:values.map(text=>({type:'text',text}))}]}:{})}});

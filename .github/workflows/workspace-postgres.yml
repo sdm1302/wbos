@@ -24,4 +24,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/003_sales_tools.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/004_campaign_controls.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/005_campaign_schedule.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/006_customer_fields.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/workspace.sql
