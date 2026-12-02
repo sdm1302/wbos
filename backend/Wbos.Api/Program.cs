@@ -45,6 +45,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
 {
+    options.Cookie.Name = "wbos.identity";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
     options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
@@ -55,6 +56,10 @@ builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    options.AddPolicy("local-accounts", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Request.Path.Value ?? "/", _ => new FixedWindowRateLimiterOptions {
+            PermitLimit = 15, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+        }));
     options.AddFixedWindowLimiter("test-auth", limit =>
     {
         limit.PermitLimit = 30;
@@ -139,6 +144,8 @@ if (args.Contains("--check-identity-store", StringComparer.Ordinal))
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+if (app.Configuration["WBOS_LOCAL_ACCOUNTS"] == "true" && app.Environment.IsDevelopment())
+    app.MapLocalAccounts();
 app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
 
 // Test routes require two explicit development flags and are never mapped in production.
