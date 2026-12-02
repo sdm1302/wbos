@@ -78,3 +78,16 @@ jobs:
             sleep 1
           done
           [ "$(status -X POST -H 'Content-Type: application/json' -H "$origin" -d '{}' "$base/test-auth/login")" = 404 ]
+      - name: Package IIS application and initial PostgreSQL schema
+        env:
+          ConnectionStrings__Wbos: Host=localhost;Database=wbos_test;Username=wbos_test
+        run: |
+          dotnet publish backend/Wbos.Api -c Release -o ./publish
+          test -s ./publish/web.config
+          test -s ./publish/wwwroot/index.html
+          dotnet ./publish/Wbos.Api.dll --initial-schema > ./publish/initial-schema.sql
+          test -s ./publish/initial-schema.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WBOS-IIS
+          path: publish/

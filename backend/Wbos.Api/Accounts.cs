@@ -30,6 +30,7 @@ public sealed class WhatsAppConnection
 {
     public Guid BusinessId { get; set; }
     public Business Business { get; set; } = null!;
+    public string ProtectedToken { get; set; } = "";
     public string WabaId { get; set; } = "";
     public string PhoneNumberId { get; set; } = "";
     public string Status { get; set; } = "disconnected";

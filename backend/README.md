@@ -1,22 +1,7 @@
-# WBOS .NET backend — draft
+# WBOS onboarding portal
 
-This is an unfinished .NET 11 and PostgreSQL backend. It is not ready for customers or deployment.
-The existing Next.js preview is unchanged.
+The ASP.NET Core application serves the account UI and JSON routes from one HTTPS origin. Publish with `dotnet publish backend/Wbos.Api -c Release -o publish`. CI packages the app, IIS web.config and initial PostgreSQL schema. Apply the generated SQL once to an empty application database using an administrative connection. Review schema changes separately for an existing database. The application does not create or drop production tables.
 
-The account model uses ASP.NET Identity, confirmed-email sign-in policy, hashed passwords,
-lockout, and a PostgreSQL business/member/connection model. Login, registration and workspace
-routes are deliberately not exposed yet. The WhatsApp connection is not verified or usable.
-No schema migration has been prepared for production.
+Configure ConnectionStrings__Wbos, Portal__Origin (public HTTPS origin), Mail__Host, Mail__Port, Mail__From, Mail__User and Mail__Password privately. The SMTP server must support STARTTLS. Persist and protect ASP.NET Core Data Protection keys for the IIS application identity across restarts and upgrades. Set Meta__AppId, Meta__ConfigId, Meta__Secret and Meta__Version for the approved Embedded Signup app. Register the HTTPS origin with Meta. Confirm real email delivery, signup, recovery and number registration with a business test account before rollout.
 
-GitHub Actions creates a disposable PostgreSQL 19 database and runs --check-identity-store.
-That command requires the Development environment and WBOS_DISPOSABLE_DATABASE=true,
-uses EnsureCreated, and must never target any persistent database. It tests account hashing,
-password verification, and business membership storage. It is not a substitute for migration,
-tenant-isolation, authentication, email, WhatsApp, or IIS integration tests.
-
---check-database is an operator-only connectivity check that reads ConnectionStrings__Wbos
-from private configuration. Never commit connection strings or expose PostgreSQL publicly.
-
-Account registration is implemented as a transactional service and tested only in CI; no signup API is exposed. Workspace access always denies until real Meta validation is implemented. Do not deploy.
-
-Development-only test endpoints connect account registration, confirmed-email login, logout and the deny-by-default workspace gate. They require both WBOS_DISPOSABLE_DATABASE=true and WBOS_ENABLE_TEST_AUTH=true with ASPNETCORE_ENVIRONMENT=Development. Production has no signup/login routes. CI alone marks a disposable test account confirmed to exercise authentication; no verification shortcut is available over HTTP. SMTP, actual email links, production session security, database migrations, UI integration and Meta verification remain incomplete.
+The local HTML preview uses sample data when opened from disk. The IIS homepage calls server endpoints. Opening a workspace requires a confirmed identity, a business membership and a successful live number ownership/status check. Google sign-in is available only in the original Next.js implementation at this stage.

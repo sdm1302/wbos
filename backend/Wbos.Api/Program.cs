@@ -47,7 +47,7 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
 {
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
     options.ExpireTimeSpan = TimeSpan.FromHours(1);
     options.SlidingExpiration = false;
 });
@@ -62,6 +62,9 @@ builder.Services.AddRateLimiter(options =>
         limit.QueueLimit = 0;
     });
 });
+builder.Services.AddHttpClient("meta", client => { client.Timeout = TimeSpan.FromSeconds(20); })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<MetaConnection>();
 builder.Services.AddScoped<AccountRegistration>();
 builder.Services.AddScoped<WorkspaceAccess>();
 builder.Services.AddIdentityCore<Account>(options =>
@@ -128,6 +131,23 @@ if (args.Contains("--check-identity-store", StringComparer.Ordinal))
     }
 }
 
+if (args.Contains("--initial-schema"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<WbosDbContext>();
+    Console.Write(db.Database.GenerateCreateScript());
+    return 0;
+}
+
+app.Use(async (context, next) => {
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers.CacheControl = "no-store";
+    await next();
+});
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -140,6 +160,6 @@ if (app.Environment.IsDevelopment() &&
 {
     app.MapTestAuth();
 }
-// Login, signup and workspace routes remain closed until the email and Meta flows are complete.
+app.MapPortal();
 await app.RunAsync();
 return 0;
