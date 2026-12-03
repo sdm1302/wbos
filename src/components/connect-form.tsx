@@ -15,6 +15,7 @@ export function ConnectForm({configured,preview=false}:{configured:boolean;previ
  const [verifiedNumber,setVerifiedNumber]=useState('');
  const [checking,setChecking]=useState(false);
  const [prepared,setPrepared]=useState<{nonce:string;expires:number}|null>(null);
+ useEffect(()=>{if(preview&&step===4)sessionStorage.setItem('wbos-number-reviewed','yes')},[step,preview]);
  const title=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{if(step>1||reviewSetup)title.current?.focus();},[step,reviewSetup]);
  const session=useRef<{nonce:string;code?:string;wabaId?:string;phoneId?:string;sent?:boolean;pin:string}|null>(null);
@@ -82,21 +83,22 @@ export function ConnectForm({configured,preview=false}:{configured:boolean;previ
   <section className="connect-card">
    <Brand/>
    <h2 style={{marginTop:24}}>Get started with WhatsApp</h2>
-   <p className="connect-description" style={{fontSize:16,color:'var(--ink)'}}>Try a customer conversation or see how to connect your business number.</p>
-   <Link className="primary-button" style={{fontSize:16}} href="/demo/workspace.html?story&side=phone#Inbox">Try a practice conversation <ArrowRight size={18}/></Link>
-   <p style={{fontSize:14,margin:'12px 0 24px'}}>Ask a question as Mira, then switch to the business inbox to reply. Everything stays in this demo.</p>
-   <button className="google-button" style={{fontSize:16}} onClick={()=>setReviewSetup(true)}>Review number setup <ArrowRight size={18}/></button>
+   <p className="connect-description" style={{fontSize:16,color:'var(--ink)'}}>Start with your number, review what Meta needs, then try a sample conversation.</p>
+   <button className="primary-button" style={{fontSize:16}} onClick={()=>setReviewSetup(true)}>Review number setup <ArrowRight size={18}/></button>
    <div className="connection-help"><details><summary style={{fontSize:14}}>How does WBOS connect?</summary>
     <p style={{fontSize:14,color:'var(--ink)'}}>In live setup, you authorise access through Meta. WBOS checks your business number and receives messages and delivery updates automatically. Your team can use the inbox without entering API keys or writing code.</p>
    </details></div>
   </section>
  );
+ const existingReview=preview&&numberType==='existing';
+ const progress=existingReview&&step===4?2:step;
+ const total=existingReview?2:4;
  const titles=['Choose your number','Get ready to connect','Continue with Meta',preview?'Preview complete':'Number verified'];
  function back(){setError('');setPrepared(null);if(step===1)setReviewSetup(false);else setStep(step-1)}
  return <section className="connect-card wb-setup">
   <div className="connect-emblem"><Brand/><span>↔</span><div className="wa-badge"><WhatsApp/></div></div>
-  <p className="setup-progress">{preview?'Preview · ':''}Step {step} of 4</p>
-  <progress aria-label="WhatsApp setup progress" value={step} max={4}/>
+  <p className="setup-progress">{preview?'Preview · ':''}Step {progress} of {total}</p>
+  <progress aria-label="WhatsApp setup progress" value={progress} max={total}/>
   <h2 tabIndex={-1} ref={title}>{titles[step-1]}</h2>
   {error&&<div role="alert" className="alert"><Info size={18}/><span>{error}</span></div>}
   {step===1&&<>
@@ -119,14 +121,22 @@ export function ConnectForm({configured,preview=false}:{configured:boolean;previ
        currentApp==='personal'?'WBOS cannot connect a personal WhatsApp account directly. You can choose a separate business number above.':
        currentApp==='provider'?'Ask your current provider who manages your WhatsApp Business Account. Transfers to WBOS are still in development.':
        'Check the app name on your phone or ask the person who manages your business messaging account.'}</p>
-   <Link className="text-link" style={{fontSize:14,marginTop:12}} href="/demo/workspace.html?story&side=phone#Inbox">Try the sample inbox <ArrowRight size={16}/></Link>
+   {preview&&<button className="primary-button" onClick={()=>setStep(4)}>Finish setup review <ArrowRight size={18}/></button>}
   </div>}
  </div>}
 
    {numberType==='new'&&<button className="primary-button" onClick={()=>setStep(2)}>Continue <ArrowRight size={18}/></button>}
   </>}
   {step===2&&<>
-   <p>You’ll need a Facebook account with admin access to your business and a phone that can receive a verification code by text or call.</p>
+   <p>Have these ready before opening Meta.</p>
+   <ul style={{listStyle:'disc',paddingLeft:22,fontSize:15,lineHeight:1.65}}>
+    <li>A Facebook login with admin access to your business</li>
+    <li>Your business details and the name customers will see</li>
+    <li>Access to the number for a text or verification call</li>
+   </ul>
+   <details><summary>What if I don’t have a Meta business portfolio?</summary>
+    <p>A portfolio holds your business accounts in Meta. Select your existing one if you have it. Meta may let you create one during setup. If someone else manages it, ask them for admin access.</p>
+   </details>
    {preview?<p>In live setup, you’ll choose a six-digit PIN to protect the number. This preview skips that step.</p>:<div className="field">
     <label htmlFor="pin">Choose a six-digit WhatsApp PIN</label>
     <input id="pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={pin} disabled={busy} aria-describedby="pin-note" onChange={e=>setPin(e.target.value.replace(/\D/g,''))}/>
@@ -135,7 +145,7 @@ export function ConnectForm({configured,preview=false}:{configured:boolean;previ
    <button className="primary-button" disabled={busy} onClick={prepare}>{busy?'Checking setup…':'Continue'} <ArrowRight size={18}/></button>
   </>}
   {step===3&&<>
-   <p>In Meta’s window, select your business and WhatsApp account, verify the phone number, and approve access. You’ll return here automatically.</p>
+   <p>In Meta’s window, select your business portfolio and WhatsApp Business Account, verify the phone number, and approve access. You’ll return here automatically.</p>
    <details><summary>What access am I granting?</summary><p>WBOS requests permission to manage your WhatsApp business connection and send and receive messages on your behalf.</p></details>
    {preview&&<p>Preview mode skips Meta and shows the final screen.</p>}
    {busy?<div role="status"><LoaderCircle className="spin" size={20}/>{checking?'Checking your number with Meta…':'Complete setup in the Meta window.'}</div>:
@@ -145,8 +155,9 @@ export function ConnectForm({configured,preview=false}:{configured:boolean;previ
   </>}
   {step===4&&<>
    <div className="ready-check" role="status"><CheckCircle2/><strong>{preview?'No number was connected.':verifiedNumber+' is connected.'}</strong></div>
-   <p>Before sending business messages, confirm billing in WhatsApp Manager and test a message with your team. <a href="https://www.facebook.com/business/help/488291839463771" target="_blank" rel="noreferrer">Meta billing help</a></p>
-   <Link className="primary-button" href={preview?'/demo/workspace.html?story&side=phone#Inbox':'/workspace'}>{preview?'Try a practice conversation':'Open workspace'} <ArrowRight size={18}/></Link>
+   {!existingReview&&<p>Before messaging customers, check billing and any business verification requests in WhatsApp Manager. Then test sending and receiving with your team. <a href="https://www.facebook.com/business/help/488291839463771" target="_blank" rel="noreferrer">Meta billing help</a></p>}
+   {preview&&<p>Practise with Mira in the sample inbox. You can switch between the customer and business views.</p>}
+   <Link className="primary-button" prefetch={false} href={preview?'/demo/workspace.html?story&side=phone#Inbox':'/workspace'}>{preview?'Try a practice conversation':'Open workspace'} <ArrowRight size={18}/></Link>
   </>}
   {!busy&&(preview||step>1)&&step<4&&<button className="text-link" onClick={back}>← Back</button>}
   {preview&&step===4&&<button className="text-link" onClick={()=>{setStep(1);setNumberType(null)}}>Review setup again</button>}
