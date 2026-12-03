@@ -21,3 +21,14 @@
 .number-choice legend { font-weight: 700; padding: 0 .3rem; }
 .number-choice label { display: flex; align-items: center; gap: .7rem; min-height: 44px; cursor: pointer; }
 .number-choice input { accent-color: #214a39; }
+
+.wb-setup{color:#183e32}
+.wb-setup progress{display:block;width:100%;height:8px;accent-color:#265940;margin:6px 0 22px}
+.wb-setup p,.wb-setup summary,.wb-setup [role=status],.wb-setup .alert{font-size:15px;line-height:1.65;color:#304c40;margin:15px 0}
+.wb-setup .setup-progress{font-weight:700;margin-bottom:4px}
+.wb-setup summary{cursor:pointer;font-weight:600}
+.wb-setup .primary-button,.wb-setup .field input,.wb-setup .field label{font-size:16px}
+.wb-setup .text-link{font-size:15px;margin-top:16px;min-height:40px}
+.wb-setup p a{text-decoration:underline}
+.wb-setup h2:focus{outline:none}
+.wb-setup .alert{color:#753824}
