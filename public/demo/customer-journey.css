@@ -16,7 +16,7 @@
 .journey-phone > strong { display: block; border-bottom: 1px solid #cad4c6; padding-bottom: .75rem; }
 .journey-phone .bubble { max-width: 90%; margin-block: 1rem; }
 .recipient .shell { display: block; }
-.recipient aside { display: none; }
+
 .recipient .main { max-width: 36rem; margin: auto; }
 .recipient header { height: auto; min-height: 3.25rem; gap: .5rem; flex-wrap: wrap; }
 .recipient .panel { overflow-wrap: anywhere; }
@@ -72,3 +72,5 @@
   #profile-shortcut svg {width:30px;height:30px}
   #profile-name {display:none}
 }
+
+.recipient aside { display: none; }
