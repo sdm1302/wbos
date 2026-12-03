@@ -16,7 +16,7 @@
 .journey-phone > strong { display: block; border-bottom: 1px solid #cad4c6; padding-bottom: .75rem; }
 .journey-phone .bubble { max-width: 90%; margin-block: 1rem; }
 .recipient .shell { display: block; }
-.recipient aside { display: none; }
+
 .recipient .main { max-width: 36rem; margin: auto; }
 .recipient header { height: auto; min-height: 3.25rem; gap: .5rem; flex-wrap: wrap; }
 .recipient .panel { overflow-wrap: anywhere; }
@@ -24,3 +24,53 @@
 .recipient .row { flex-wrap: wrap; }
 #fields details summary { cursor: pointer; padding-block: .5rem; }
 
+
+@media screen {
+  .shell > aside {
+    position:sticky;
+    top:0;
+    align-self:start;
+    height:100vh;
+    height:100dvh;
+    gap:14px;
+    padding-bottom:14px;
+    z-index:3;
+  }
+  #nav {
+    min-height:0;
+    flex:1;
+    align-content:start;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-width:thin;
+    scrollbar-color:#83a797 #173e32;
+  }
+  #profile-shortcut {
+    flex:none;
+    display:flex;
+    align-items:center;
+    gap:11px;
+    padding:12px;
+    color:white;
+    background:#214f40;
+    border:1px solid #5b806e;
+    border-radius:10px;
+    text-align:left;
+    font-weight:700;
+  }
+  #profile-shortcut svg {flex:none;background:#ddecad;color:#183e32;border-radius:50%}
+  #profile-shortcut > span {min-width:0}
+  #profile-name {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
+  #profile-shortcut:hover,#profile-shortcut[aria-current="page"] {background:#ddecad;color:#183e32}
+  #profile-shortcut:focus-visible,#nav button:focus-visible {outline:3px solid #ffd390;outline-offset:-3px}
+}
+@media screen and (max-width:850px) {
+  html {scroll-padding-top:122px}
+  .shell > aside {height:auto;display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px 12px}
+  #nav {grid-column:1 / -1;grid-row:2;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior:auto}
+  #profile-shortcut {grid-column:2;grid-row:1;padding:4px 10px;min-height:44px}
+  #profile-shortcut svg {width:30px;height:30px}
+  #profile-name {display:none}
+}
+
+.recipient aside { display: none; }
