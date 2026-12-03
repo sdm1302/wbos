@@ -36,6 +36,20 @@ async function check() {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await practice.click();
       await page.getByRole('heading',{name:'Mira’s enquiry'}).waitFor();
+      await page.setViewportSize({width,height:590});
+      await page.goto('http://127.0.0.1:3000/demo/workspace.html#Overview');
+      const profile = page.getByRole('button',{name:'Business profile'});
+      await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();
+      await page.evaluate(() => document.fonts.ready.then(()=>true));
+      const before = await profile.boundingBox();
+      assert.ok(before.y>=0 && before.y+before.height<=590);
+      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+      assert.ok(await page.evaluate(()=>scrollY>0));
+      assert.ok(Math.abs((await profile.boundingBox()).y-before.y)<1);
+      assert.equal(await page.locator('[data-nav="Profile"]').count(),1);
+      await profile.click();
+      await title('Profile');
+      assert.equal(await profile.getAttribute('aria-current'),'page');
       await page.close();
     }
   } finally { await browser.close(); }
